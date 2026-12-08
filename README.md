@@ -1,46 +1,91 @@
-# MDSampler: Meta-Distribution-Based Ensemble Sampler for Imbalanced Semi-Supervised Learning
+# Meta-Distribution-Based Ensemble Sampler (MDSampler)
 
-## Overview
+MDSampler tackles semi-supervised binary classification with an imbalanced labeled set. It discretizes prediction confidence and diversity into a two-dimensional distribution, then uses it to undersample majority examples and select pseudo-labeled examples for a cascade of classifiers. An optional interpolation step refines the selected pseudo-positive examples.
 
-MDSampler is a unified framework that integrates SSL, imbalanced learning, and ensemble learning via iterative instance under-sampling and cascade classifier aggregation. Specifically, MDSampler considers the confidence-diversity distribution of both labeled and unlabeled samples and obtains the so-called meta-distribution via 2-D histogram discretization. Sampling on the meta-distribution 1) assigns pseudo-labels to unlabeled data for SSL, 2) alleviates class imbalance since the sampling process is unbiased, 3) improves the diversity of the ensemble learning framework, and 4) is highly efficient and flexible. Additionally, an adaptive instance interpolation strategy is presented to further improve the quality of pseudo-labeled samples.
+![MDSampler method overview](Method.png)
 
-![Method](Method.png)
-**Figure 1.** Overview of the proposed MDSampler framework.
+**Paper** · [Meta-distribution-based ensemble sampler for imbalanced semi-supervised learning](https://doi.org/10.1016/j.patcog.2025.111552) · *Pattern Recognition*, 2025
 
-## Usage
+## Installation
 
-* Required Python 3 packages:
-    1. `numpy==1.21.5`;
-    2. `sklearn` (https://github.com/scikit-learn/scikit-learn);
+Install directly from GitHub.
 
-* MDSampler is compatible with most sklearn APIs but is not strictly tested.
+```bash
+python -m pip install "git+https://github.com/CUHKSZ-NING/MDSampler.git"
+```
 
-* Import: `from MDSampler import MDSampler`.
+For a local checkout, run this command from the repository root.
 
-* Train: `fit(X, y)`, with target $y_i \in (-1, 0, 1)^l$ as the labels: $y= -1$ denotes the unlabeled sample, $y = 0$ denotes the majority sample, and $y = 1$ denotes the minority sample.
+```bash
+python -m pip install '.'
+```
 
-* Predict: `predict(X)` (hard prediction), `predict_proba(X)` (probalistic prediction).
+## Quickstart
 
-* Parameters: 
-    1. `base_estimator`: Classifier object with `predict_proba()` function;
-    2. `feature_ranker`: Feature selection (ranking) object that gives weights to features in $\mathcal{X}$;
-    3. `k_sup`: The number of warm-up training iterations;
-    4. `k_semi`: The number of semi-supervised learning iterations;
-    5. `w`: Controls the number of bins in MDSampler (i.e., $w^2$ bins in total);
-    6. `adaptive_instance_interpolation`: When True, the adaptive instance interpolation module is employed.
+```python
+import random
 
-## Visualization
+import numpy as np
+from sklearn.datasets import make_classification
+from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import train_test_split
 
-![Result](Result.png)
-**Figure 2.** Decision boundaries and classification performance (AUPRC) of tested algorithms on the imbalanced Two Moons datasets with different levels of Gaussian noises. Blue dots, orange dots, and white dots denote labeled majority samples, labeled minority samples, and unlabeled minority samples, while unlabeled majority samples are not plotted for clarity. MDSampler consistently obtains more favorable decision boundaries and better classification performance. On the other hand, Self-Training, Co-Training, etc,  may fail (perform inferior to the Supervised Only case) on the imbalanced Two Moons datasets.
+from md_sampler import MDSampler
+
+random.seed(7)
+np.random.seed(7)
+
+X, y = make_classification(
+    n_samples=300, n_features=10, n_informative=6,
+    weights=[0.75, 0.25], random_state=7,
+)
+X_train, X_test, y_train, _ = train_test_split(
+    X, y, test_size=0.25, stratify=y, random_state=7,
+)
+unlabeled = np.random.default_rng(7).choice(len(y_train), size=48, replace=False)
+y_train[unlabeled] = -1
+model = MDSampler(
+    base_estimator=LogisticRegression(max_iter=500),
+    feature_ranker=None,
+    k_sup=3, k_semi=3,
+    adaptive_instance_interpolation=False,
+)
+model.fit(X_train, y_train)
+
+predictions = model.predict(X_test)
+probabilities = model.predict_proba(X_test)
+print(predictions.shape, probabilities.shape)
+```
+
+Existing scripts can still use `from MDSampler import MDSampler`.
+
+## Inputs and outputs
+
+- `X` is a dense numeric array. `y` is one-dimensional, with `-1` for an unlabeled sample, `0` for the majority class, and `1` for the minority class.
+- `predict(X)` returns class labels. `predict_proba(X)` returns an array of shape `(n_samples, 2)`, with columns for classes `0` and `1`.
+- `base_estimator` must support `fit` and `predict_proba`. `k_sup` and `k_semi` control the number of supervised and semi-supervised rounds. `w` controls the number of bins per axis in the sampling histogram.
+- To use adaptive interpolation, supply a callable `feature_ranker(X_labeled, y_labeled, alpha=0.5, supervision=True, verbose=False)` that returns `(ranked_features, weights)`, with one nonnegative weight per input feature. The Quickstart disables interpolation and passes `None`.
+
+## Reproducing the paper
+
+The repository provides the [classifier](MDSampler.py), the [method figure](Method.pdf), and [AUPRC plots](AUPRC.png). The figure below shows the Two Moons experiment described in the paper. The Quickstart uses a separate synthetic binary classification problem.
+
+![Decision boundaries and AUPRC on the imbalanced Two Moons datasets](Result.png)
 
 ## Citation
 
+```bibtex
 @article{ning2025meta,
-  title={Meta-distribution-based ensemble sampler for imbalanced semi-supervised learning},
-  author={Ning, Zhihan and Guo, Chaoxun and Zhang, David},
-  journal={Pattern Recognition},
-  pages={111552},
-  year={2025},
-  publisher={Elsevier}
+  title = {Meta-distribution-based ensemble sampler for imbalanced semi-supervised learning},
+  author = {Ning, Zhihan and Guo, Chaoxun and Zhang, David},
+  journal = {Pattern Recognition},
+  year = {2025},
+  volume = {164},
+  pages = {111552},
+  doi = {10.1016/j.patcog.2025.111552}
 }
+```
+
+## License
+
+[MIT](LICENSE)
